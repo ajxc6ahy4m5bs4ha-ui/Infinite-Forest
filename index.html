@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>無限の森</title>
+<style>
+* { box-sizing: border-box; user-select: none; -webkit-user-select: none; margin: 0; padding: 0; touch-action: none; }
+body, html { width: 100%; height: 100%; overflow: hidden; background-color: #000; font-family: "Helvetica Neue", Arial, sans-serif; color: #fff; }
+.screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: none; flex-direction: column; justify-content: center; align-items: center; z-index: 10; background: radial-gradient(circle, #1a1c1e 0%, #08090a 100%); }
+.screen.active { display: flex; }
+#screen-gameover { z-index: 30; pointer-events: auto; }
+h1 { font-size: 2.8rem; letter-spacing: 0.2rem; color: #e0e0e0; text-shadow: 0 0 15px rgba(255, 255, 255, 0.2), 2px 2px 8px #000; margin-bottom: 2rem; text-align: center; }
+.btn { background: rgba(40, 44, 52, 0.85); color: #dcdcdc; border: 1px solid #555; padding: 14px 36px; font-size: 1.2rem; border-radius: 6px; cursor: pointer; margin: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.5); pointer-events: auto; z-index: 35; }
+.btn:active { background: rgba(70, 75, 85, 0.9); transform: scale(0.96); }
+.btn-danger { background: rgba(160, 35, 35, 0.85); border-color: #a22; color: #fff; }
+.btn-danger:active { background: rgba(200, 45, 45, 0.9); }
+.howto-box { max-width: 600px; width: 85%; background: rgba(15, 18, 22, 0.9); border: 1px solid #333; padding: 24px; border-radius: 8px; line-height: 1.8; font-size: 1rem; color: #ccc; box-shadow: 0 8px 24px rgba(0,0,0,0.7); margin-bottom: 20px; }
+#game-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+canvas { display: block; width: 100%; height: 100%; }
+#game-ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
+#joystick-base { position: absolute; left: 20px; top: 50%; transform: translateY(-50%); width: 130px; height: 130px; background: rgba(255, 255, 255, 0.1); border: 2px solid rgba(255, 255, 255, 0.3); border-radius: 50%; pointer-events: auto; }
+#joystick-stick { position: absolute; top: 40px; left: 40px; width: 50px; height: 50px; background: rgba(255, 255, 255, 0.5); border-radius: 50%; box-shadow: 0 0 10px rgba(0,0,0,0.6); }
+#action-buttons { position: absolute; right: 20px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 16px; pointer-events: auto; }
+.action-btn { width: 75px; height: 75px; background: rgba(30, 35, 45, 0.75); border: 2px solid rgba(255, 255, 255, 0.3); border-radius: 50%; color: #fff; font-weight: bold; font-size: 0.95rem; display: flex; justify-content: center; align-items: center; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.4); }
+.action-btn.active { background: rgba(220, 140, 20, 0.85); border-color: #ffb703; }
+#warning-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(220, 0, 0, 0.45); z-index: 20; display: none; pointer-events: none; }
+#jumpscare-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 25; display: none; justify-content: center; align-items: center; pointer-events: none; overflow: hidden; }
+#jumpscare-overlay img { width: 100%; height: 100%; object-fit: cover; transform: scale(2.4); }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+<div id="screen-home" class="screen active">
+    <h1>無限の森</h1>
+    <button class="btn" onclick="showScreen('screen-howto')">遊び方</button>
+    <button class="btn" onclick="startGame()">スタート</button>
+</div>
+<div id="screen-howto" class="screen">
+    <div class="howto-box">「あなたは無限に続く不気味な森にいきなりワープされました。あなたはここから脱出するために、灰色の石の塔を探し、中に入ってください。けど、気をつけてください。塔を見つけるだけなのですが、あなた以外にも、”何か”がいます。その”何か”に殺されないように、ここから脱出するのです。その”何か”から逃げ、塔を見つけ、この不気味な森から脱出しましょう。」</div>
+    <button class="btn btn-danger" onclick="showScreen('screen-home')">ホームに戻る</button>
+</div>
+<div id="game-container">
+    <canvas id="game-canvas"></canvas>
+    <div id="game-ui">
+        <div id="joystick-base"><div id="joystick-stick"></div></div>
+        <div id="action-buttons">
+            <div id="btn-dash" class="action-btn">ダッシュ</div>
+            <div id="btn-jump" class="action-btn">ジャンプ</div>
+        </div>
+    </div>
+    <div id="warning-overlay"></div>
+    <div id="jumpscare-overlay"></div>
+</div>
+<div id="screen-clear" class="screen">
+    <h1>不気味な森から脱出できました。</h1>
+    <button class="btn" onclick="stopGameAndReturn()">ゲームを終わる</button>
+</div>
+<div id="screen-gameover" class="screen">
+    <h1 style="color: #ff2222; font-size: 4rem; text-shadow: 0 0 20px #ff0000;">ゲームオーバー</h1>
+    <button class="btn btn-danger" id="btn-gameover-home" onclick="stopGameAndReturn()">ホームに戻る</button>
+</div>
+<script>
+let isGameRunning = false;
+let audioCtx, noiseNode1, noiseNode2, noiseGain1, noiseGain2, growlOsc, growlGain;
+let enemyFaceTextureUrl = '';
+let enemyFaceTexture = null;
+let warningTimer = 0;
+let warningDuration = 0;
+
+// 影（不気味な存在）のための変数群
+let shadowEnemies = [];
+let shadowActive = false;
+let shadowLifeTime = 0;
+
+function createEnemyFaceTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, 512, 512);
+    const grad = ctx.createRadialGradient(256, 220, 20, 256, 220, 230);
+    grad.addColorStop(0, 'rgba(235, 240, 245, 0.98)');
+    grad.addColorStop(0.4, 'rgba(140, 150, 160, 0.7)');
+    grad.addColorStop(0.8, 'rgba(40, 45, 50, 0.3)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(256, 220, 230, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.ellipse(172, 175, 48, 68, -0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(340, 175, 48, 68, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f0f5f0';
+    ctx.beginPath();
+    ctx.arc(172, 175, 10, 0, Math.PI * 2);
+    ctx.arc(340, 175, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.arc(172, 175, 4, 0, Math.PI * 2);
+    ctx.arc(340, 175, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.moveTo(115, 345);
+    ctx.quadraticCurveTo(256, 465, 397, 345);
+    ctx.quadraticCurveTo(256, 305, 115, 345);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    for(let x = 135; x <= 375; x += 20) {
+        ctx.beginPath();
+        ctx.moveTo(x, 345);
+        ctx.lineTo(x + 10, 392);
+        ctx.lineTo(x + 20, 345);
+        ctx.fill();
+    }
+    enemyFaceTextureUrl = canvas.toDataURL();
+    enemyFaceTexture = new THREE.CanvasTexture(canvas);
+    return enemyFaceTexture;
+}
+
+function showScreen(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    const target = document.getElementById(id);
+    if(target) target.classList.add('active');
+}
+
+function initAudio() {
+    if(audioCtx) return;
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AudioContext();
+    const bufferSize = audioCtx.sampleRate * 3;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for(let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+    noiseNode1 = audioCtx.createBufferSource();
+    noiseNode1.buffer = buffer;
+    noiseNode1.loop = true;
+    const filter1 = audioCtx.createBiquadFilter();
+    filter1.type = 'lowpass';
+    filter1.frequency.value = 350;
+    noiseGain1 = audioCtx.createGain();
+    noiseGain1.gain.value = 0;
+    noiseNode1.connect(filter1);
+    filter1.connect(noiseGain1);
+    noiseGain1.connect(audioCtx.destination);
+    noiseNode1.start();
+
+    noiseNode2 = audioCtx.createBufferSource();
+    noiseNode2.buffer = buffer;
+    noiseNode2.loop = true;
+    const filter2 = audioCtx.createBiquadFilter();
+    filter2.type = 'bandpass';
+    filter2.frequency.value = 2800;
+    noiseGain2 = audioCtx.createGain();
+    noiseGain2.gain.value = 0;
+    noiseNode2.connect(filter2);
+    filter2.connect(noiseGain2);
+    noiseGain2.connect(audioCtx.destination);
+    noiseNode2.start();
+
+    growlOsc = audioCtx.createOscillator();
+    growlOsc.type = 'sawtooth';
+    growlOsc.frequency.value = 40;
+    const growlFilter = audioCtx.createBiquadFilter();
+    growlFilter.type = 'lowpass';
+    growlFilter.frequency.value = 100;
+    growlGain = audioCtx.createGain();
+    growlGain.gain.value = 0;
+    growlOsc.connect(growlFilter);
+    growlFilter.connect(growlGain);
+    growlGain.connect(audioCtx.destination);
+    growlOsc.start();
+}
+
+function playSpookySound() {
+    if(!audioCtx) return;
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(50, audioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(15, audioCtx.currentTime + 0.8);
+    
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(400, audioCtx.currentTime);
+
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(0.5, audioCtx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.8);
+    
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.8);
+}
+
+function playWarningSound() {
+    if(!audioCtx) return;
+    if(audioCtx.state === 'suspended') {
+        audioCtx.resume();
+    }
+    
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(1500, now);
+    
+    const lfo = audioCtx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(40, now);
+    
+    const lfoGain = audioCtx.createGain();
+    lfoGain.gain.setValueAtTime(300, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(0.3, now);
+    gain.gain.setValueAtTime(0.3, now + 0.9);
+    gain.gain.linearRampToValueAtTime(0.01, now + 1.0);
+    
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + 1.0);
+    lfo.stop(now + 1.0);
+}
+
+function playScreamSound() {
+    if(!audioCtx) return;
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+    const oscHigh = audioCtx.createOscillator();
+    oscHigh.type = 'sawtooth';
+    oscHigh.frequency.setValueAtTime(2000, audioCtx.currentTime);
+    oscHigh.frequency.linearRampToValueAtTime(3500, audioCtx.currentTime + 0.5);
+    oscHigh.frequency.linearRampToValueAtTime(2500, audioCtx.currentTime + 1.0);
+
+    const filterHigh = audioCtx.createBiquadFilter();
+    filterHigh.type = 'bandpass';
+    filterHigh.frequency.setValueAtTime(3000, audioCtx.currentTime);
+    filterHigh.Q.value = 4;
+
+    const gainHigh = audioCtx.createGain();
+    gainHigh.gain.setValueAtTime(1.5, audioCtx.currentTime);
+    gainHigh.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 1.0);
+
+    oscHigh.connect(filterHigh);
+    filterHigh.connect(gainHigh);
+    gainHigh.connect(audioCtx.destination);
+    oscHigh.start();
+    oscHigh.stop(audioCtx.currentTime + 1.0);
+
+    const oscGrowl = audioCtx.createOscillator();
+    oscGrowl.type = 'sawtooth';
+    oscGrowl.frequency.setValueAtTime(60, audioCtx.currentTime);
+    oscGrowl.frequency.linearRampToValueAtTime(30, audioCtx.currentTime + 1.0);
+
+    const filterGrowl = audioCtx.createBiquadFilter();
+    filterGrowl.type = 'lowpass';
+    filterGrowl.frequency.setValueAtTime(150, audioCtx.currentTime);
+
+    const gainGrowl = audioCtx.createGain();
+    gainGrowl.gain.setValueAtTime(2.0, audioCtx.currentTime);
+    gainGrowl.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 1.0);
+
+    oscGrowl.connect(filterGrowl);
+    filterGrowl.connect(gainGrowl);
+    gainGrowl.connect(audioCtx.destination);
+    oscGrowl.start();
+    oscGrowl.stop(audioCtx.currentTime + 1.0);
+
+    const bufferSize = audioCtx.sampleRate * 1.0;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for(let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+    const noiseSource1 = audioCtx.createBufferSource();
+    noiseSource1.buffer = buffer;
+    const fNoiseHigh = audioCtx.createBiquadFilter();
+    fNoiseHigh.type = 'highpass';
+    fNoiseHigh.frequency.value = 4000;
+    const gNoiseHigh = audioCtx.createGain();
+    gNoiseHigh.gain.setValueAtTime(0.8, audioCtx.currentTime);
+    gNoiseHigh.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 1.0);
+    noiseSource1.connect(fNoiseHigh);
+    fNoiseHigh.connect(gNoiseHigh);
+    gNoiseHigh.connect(audioCtx.destination);
+    noiseSource1.start();
+    noiseSource1.stop(audioCtx.currentTime + 1.0);
+
+    const noiseSource2 = audioCtx.createBufferSource();
+    noiseSource2.buffer = buffer;
+    const fNoiseLow = audioCtx.createBiquadFilter();
+    fNoiseLow.type = 'lowpass';
+    fNoiseLow.frequency.value = 200;
+    const gNoiseLow = audioCtx.createGain();
+    gNoiseLow.gain.setValueAtTime(1.5, audioCtx.currentTime);
+    gNoiseLow.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 1.0);
+    noiseSource2.connect(fNoiseLow);
+    fNoiseLow.connect(gNoiseLow);
+    gNoiseLow.connect(audioCtx.destination);
+    noiseSource2.start();
+    noiseSource2.stop(audioCtx.currentTime + 1.0);
+}
+
+let scene, camera, renderer, clock;
+const player = {
+    position: new THREE.Vector3(0, 0, 0),
+    velocity: new THREE.Vector3(),
+    rotationY: 0,
+    pitch: 0,
+    radius: 0.4,
+    height: 1.6,
+    speed: 0.12,
+    isGrounded: true,
+    isDashing: false
+};
+const keys = {};
+const joystick = { vecX: 0, vecY: 0, startX: 0, startY: 0 };
+let joystickTouchId = null, lookTouchId = null;
+let lastLookX = 0, lastLookY = 0, isMouseDown = false;
+const CHUNK_SIZE = 40;
+const activeChunks = new Map();
+const activeTrees = [];
+let trunkGeo, canopyGeo, trunkMat, canopyMat;
+let towerGroup, enemyGroup, headGroup, eL_Leg, eR_Leg, eL_Arm, eR_Arm;
+let enemyState = 'NOT_SPAWNED';
+let gameTimer = 0, spawnCycleTimer = 0, chaseTimer = 0, enemyWalkTime = 0;
+let isJumpscare = false;
+let jumpscareTimer = 0;
+
+function initThree() {
+    const canvas = document.getElementById('game-canvas');
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x9a9f9a);
+    scene.fog = new THREE.FogExp2(0x9a9f9a, 0.012);
+    camera = new THREE.PerspectiveCamera(65, window.innerWidth/window.innerHeight, 0.1, 300);
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    clock = new THREE.Clock();
+
+    scene.add(new THREE.AmbientLight(0xcccccc, 0.8));
+    const dirL = new THREE.DirectionalLight(0xffffff, 0.3);
+    dirL.position.set(50, 100, 50);
+    scene.add(dirL);
+
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshLambertMaterial({ color: 0x6b8e23 }));
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+
+    trunkGeo = new THREE.CylinderGeometry(0.25, 0.4, 4.0, 8);
+    canopyGeo = new THREE.SphereGeometry(2.0, 12, 12);
+    trunkMat = new THREE.MeshLambertMaterial({ color: 0x4a321a });
+    canopyMat = new THREE.MeshLambertMaterial({ color: 0x2e5a1c });
+
+    createEnemyFaceTexture();
+    buildTower();
+    buildEnemy();
+    buildShadowEnemies();
+    setupInputs();
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+}
+
+function pseudoRandom(x, z) {
+    let n = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453123;
+    return n - Math.floor(n);
+}
+
+function updateChunks() {
+    const cx = Math.floor(player.position.x / CHUNK_SIZE);
+    const cz = Math.floor(player.position.z / CHUNK_SIZE);
+    const needed = new Set();
+    for(let dx = -1; dx <= 1; dx++) {
+        for(let dz = -1; dz <= 1; dz++) {
+            const key = `${cx+dx},${cz+dz}`;
+            needed.add(key);
+            if(!activeChunks.has(key)) activeChunks.set(key, generateChunk(cx+dx, cz+dz));
+        }
+    }
+    activeTrees.length = 0;
+    for(let [key, chunk] of activeChunks.entries()) {
+        if(!needed.has(key)) {
+            scene.remove(chunk.group);
+            activeChunks.delete(key);
+        } else {
+            chunk.trees.forEach(t => activeTrees.push(t));
+        }
+    }
+}
+
+function generateChunk(cx, cz) {
+    const group = new THREE.Group();
+    const trees = [];
+    const count = 8 + Math.floor(pseudoRandom(cx, cz) * 5);
+    for(let i = 0; i < count; i++) {
+        const x = (cx + pseudoRandom(cx * 10 + i, cz * 10)) * CHUNK_SIZE;
+        const z = (cz + pseudoRandom(cx * 20, cz * 20 + i)) * CHUNK_SIZE;
+        if(Math.hypot(x, z) < 15) continue;
+        if(Math.hypot(x - towerGroup.position.x, z - towerGroup.position.z) < 12) continue;
+        const mesh = new THREE.Group();
+        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+        trunk.position.y = 2.0;
+        const canopy = new THREE.Mesh(canopyGeo, canopyMat);
+        canopy.position.y = 4.0;
+        mesh.add(trunk);
+        mesh.add(canopy);
+        mesh.position.set(x, 0, z);
+        group.add(mesh);
+        trees.push({ x, z, canopyY: 4.0, canopyRadius: 2.0 });
+    }
+    scene.add(group);
+    return { group, trees };
+}
+
+function buildTower() {
+    towerGroup = new THREE.Group();
+    const mat = new THREE.MeshLambertMaterial({ color: 0x666666 });
+    for(let i = 0; i < 12; i++) {
+        const angle = (i / 12) * Math.PI * 2;
+        if(Math.abs(angle) < 0.4) continue;
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(1.8, 12, 0.6), mat);
+        wall.position.set(Math.sin(angle) * 3.5, 6, Math.cos(angle) * 3.5);
+        wall.rotation.y = angle;
+        towerGroup.add(wall);
+    }
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.5, 1, 12), mat);
+    roof.position.y = 12.5;
+    towerGroup.add(roof);
+    scene.add(towerGroup);
+}
+
+function checkTowerPosition() {
+    const dist = player.position.distanceTo(towerGroup.position);
+    if(dist > 350) {
+        // 塔が見つかる（再配置される）確率を10%に変更
+        if(Math.random() < 0.1) {
+            const angle = Math.random() * Math.PI * 2;
+            const d = 120 + Math.random() * 40;
+            towerGroup.position.set(player.position.x + Math.sin(angle) * d, 0, player.position.z + Math.cos(angle) * d);
+        }
+    }
+}
+
+function buildEnemy() {
+    enemyGroup = new THREE.Group();
+    const bodyMat = new THREE.MeshLambertMaterial({ color: 0x141618 });
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 2.9, 0.28), bodyMat);
+    torso.position.y = 3.4;
+    enemyGroup.add(torso);
+
+    headGroup = new THREE.Group();
+    headGroup.position.y = 5.5;
+    const faceMat = new THREE.MeshBasicMaterial({ map: enemyFaceTexture });
+    const sideMat = new THREE.MeshLambertMaterial({ color: 0x111111 });
+    const faceMaterials = [sideMat, sideMat, sideMat, sideMat, faceMat, sideMat];
+    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.85, 0.7), faceMaterials);
+    headGroup.add(skull);
+    enemyGroup.add(headGroup);
+
+    const armGeo = new THREE.BoxGeometry(0.16, 2.5, 0.16);
+    eL_Arm = new THREE.Mesh(armGeo, bodyMat);
+    eL_Arm.position.set(0.27, 3.8, 0);
+    eR_Arm = new THREE.Mesh(armGeo, bodyMat);
+    eR_Arm.position.set(-0.27, 3.8, 0);
+    enemyGroup.add(eL_Arm);
+    enemyGroup.add(eR_Arm);
+
+    const legGeo = new THREE.BoxGeometry(0.18, 2.1, 0.18);
+    eR_Leg = new THREE.Group();
+    eR_Leg.position.set(-0.15, 2.0, 0);
+    const rLegMesh = new THREE.Mesh(legGeo, bodyMat);
+    rLegMesh.position.y = -1.05;
+    eR_Leg.add(rLegMesh);
+
+    eL_Leg = new THREE.Group();
+    eL_Leg.position.set(0.15, 2.0, 0);
+    const lLegMesh = new THREE.Mesh(legGeo, bodyMat);
+    lLegMesh.position.y = -1.05;
+    eL_Leg.add(lLegMesh);
+
+    enemyGroup.add(eR_Leg);
+    enemyGroup.add(eL_Leg);
+    enemyGroup.visible = false;
+    scene.add(enemyGroup);
+}
+
+function buildShadowEnemies() {
+    shadowEnemies = [];
+    for(let i = 0; i < 7; i++) {
+        const shadow = new THREE.Group();
+        const mat = new THREE.MeshBasicMaterial({ color: 0x030303, transparent: true, opacity: 0.8, fog: true });
+        
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.4, 0.25), mat);
+        head.position.y = 1.8;
+        shadow.add(head);
+        
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.2, 0.2), mat);
+        body.position.y = 1.1;
+        shadow.add(body);
+        
+        const armGeo = new THREE.BoxGeometry(0.1, 1.2, 0.1);
+        const lArm = new THREE.Mesh(armGeo, mat); lArm.position.set(0.25, 1.1, 0); shadow.add(lArm);
+        const rArm = new THREE.Mesh(armGeo, mat); rArm.position.set(-0.25, 1.1, 0); shadow.add(rArm);
+        
+        const legGeo = new THREE.BoxGeometry(0.12, 0.9, 0.12);
+        const lLeg = new THREE.Mesh(legGeo, mat); lLeg.position.set(0.1, 0.45, 0); shadow.add(lLeg);
+        const rLeg = new THREE.Mesh(legGeo, mat); rLeg.position.set(-0.1, 0.45, 0); shadow.add(rLeg);
+
+        shadow.visible = false;
+        scene.add(shadow);
+        shadowEnemies.push(shadow);
+    }
+}
+
+function spawnShadowsOnWarning() {
+    shadowEnemies.forEach(s => s.visible = false);
+
+    if(!activeTrees || activeTrees.length === 0) return;
+
+    const playerDir = new THREE.Vector3(-Math.sin(player.rotationY), 0, -Math.cos(player.rotationY));
+
+    const visibleTrees = activeTrees.filter(t => {
+        const toTree = new THREE.Vector3(t.x - player.position.x, 0, t.z - player.position.z);
+        const dist = toTree.length();
+        if(dist < 3 || dist > 35) return false;
+        toTree.normalize();
+        const dot = playerDir.dot(toTree);
+        return dot > 0.15;
+    });
+
+    if(visibleTrees.length === 0) return;
+
+    const shuffledTrees = [...visibleTrees].sort(() => Math.random() - 0.5);
+    const spawnCount = Math.min(7, shuffledTrees.length);
+
+    for(let i = 0; i < spawnCount; i++) {
+        const tree = shuffledTrees[i];
+        const shadow = shadowEnemies[i];
+
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 0.5;
+        shadow.position.set(
+            tree.x + Math.cos(angle) * dist,
+            0,
+            tree.z + Math.sin(angle) * dist
+        );
+
+        shadow.lookAt(player.position.x, shadow.position.y, player.position.z);
+
+        shadow.children.forEach(c => c.material.opacity = 0.8);
+        shadow.visible = true;
+    }
+
+    shadowActive = true;
+    shadowLifeTime = 10.0;
+    playSpookySound();
+}
+
+function updateShadow(delta) {
+    if(isJumpscare) return;
+
+    if (shadowActive) {
+        shadowLifeTime -= delta;
+        
+        let opacity = 0.8;
+        if (shadowLifeTime < 1.0) {
+            opacity = (shadowLifeTime / 1.0) * 0.8;
+        }
+        
+        shadowEnemies.forEach(shadow => {
+            if(shadow.visible) {
+                shadow.children.forEach(c => c.material.opacity = opacity);
+            }
+        });
+
+        if (shadowLifeTime <= 0) {
+            shadowEnemies.forEach(shadow => shadow.visible = false);
+            shadowActive = false;
+        }
+    }
+}
+
+function spawnEnemy() {
+    const yaw = player.rotationY;
+    const angleOffset = (Math.random() - 0.5) * (Math.PI / 1.5);
+    const spawnAngle = yaw + angleOffset;
+    const dist = 18 + Math.random() * 7;
+    const spawnDirX = -Math.sin(spawnAngle);
+    const spawnDirZ = -Math.cos(spawnAngle);
+    const pos = new THREE.Vector3(
+        player.position.x + spawnDirX * dist,
+        0,
+        player.position.z + spawnDirZ * dist
+    );
+    enemyGroup.position.copy(pos);
+    enemyGroup.visible = true;
+    enemyState = 'CHASING';
+    chaseTimer = 15.0;
+    enemyWalkTime = 0;
+}
+
+function updateEnemy(delta) {
+    if(isJumpscare) return;
+    gameTimer += delta;
+    spawnCycleTimer += delta;
+
+    if(enemyState === 'NOT_SPAWNED' && gameTimer >= 18.0) {
+        spawnEnemy();
+        spawnCycleTimer = 0;
+    } else if(enemyState === 'COOLDOWN' && spawnCycleTimer >= 18.0) {
+        spawnEnemy();
+        spawnCycleTimer = 0;
+    }
+
+    if(enemyState === 'COOLDOWN') {
+        if(noiseGain1) noiseGain1.gain.value = 0;
+        if(noiseGain2) noiseGain2.gain.value = 0;
+        if(growlGain) growlGain.gain.value = 0;
+        return;
+    }
+
+    const lookDir = new THREE.Vector3().subVectors(camera.position, enemyGroup.position);
+    lookDir.y = 0;
+    if(lookDir.lengthSq() > 0.001) {
+        lookDir.normalize();
+        enemyGroup.rotation.y = Math.atan2(lookDir.x, lookDir.z);
+    }
+
+    const dist = enemyGroup.position.distanceTo(player.position);
+    if(enemyState === 'CHASING') {
+        chaseTimer -= delta;
+        const dir = new THREE.Vector3().subVectors(player.position, enemyGroup.position);
+        dir.y = 0;
+        dir.normalize();
+        enemyGroup.position.addScaledVector(dir, player.speed * 1.649);
+
+        enemyWalkTime += 11.0 * delta;
+        eR_Leg.rotation.x = Math.sin(enemyWalkTime) * 0.9;
+        eL_Leg.rotation.x = -Math.sin(enemyWalkTime) * 0.9;
+        eL_Arm.rotation.x = Math.sin(enemyWalkTime) * 0.5;
+        eR_Arm.rotation.x = -Math.sin(enemyWalkTime) * 0.5;
+
+        if(noiseGain1 && noiseGain2 && growlGain) {
+            let vol = 1.0 - (dist / 35.0);
+            if(vol < 0) vol = 0;
+            if(vol > 1) vol = 1;
+            noiseGain1.gain.value = vol * 0.7;
+            noiseGain2.gain.value = vol * 0.5;
+            growlGain.gain.value = vol * 0.8;
+        }
+
+        if(dist < 1.6) triggerJumpscare();
+
+        if(chaseTimer <= 0 && !isJumpscare) {
+            enemyGroup.visible = false;
+            enemyState = 'COOLDOWN';
+            spawnCycleTimer = 0;
+        }
+    }
+}
+
+function triggerJumpscare() {
+    isJumpscare = true;
+    jumpscareTimer = 1.0;
+    document.getElementById('game-ui').style.display = 'none';
+    if(noiseGain1) noiseGain1.gain.value = 0;
+    if(noiseGain2) noiseGain2.gain.value = 0;
+    if(growlGain) growlGain.gain.value = 0;
+
+    const overlay = document.getElementById('jumpscare-overlay');
+    overlay.innerHTML = `<img src="${enemyFaceTextureUrl}" alt="Jumpscare">`;
+    overlay.style.display = 'flex';
+    playScreamSound();
+}
+
+function updateJumpscare(delta) {
+    if(!isJumpscare) return;
+    jumpscareTimer -= delta;
+    if(jumpscareTimer <= 0) {
+        document.getElementById('jumpscare-overlay').style.display = 'none';
+        isGameRunning = false;
+        showScreen('screen-gameover');
+    }
+}
+
+function updateSkyLoop(delta) {
+    if(!isGameRunning && !isJumpscare) return;
+    const cycleTime = (clock.getElapsedTime() % 120);
+    const colorFactor = (Math.sin((cycleTime / 120) * Math.PI * 2) + 1) / 2;
+    const colGray = new THREE.Color(0x9a9f9a);
+    const colDarkBlue = new THREE.Color(0x1a2436);
+    const currentSkyColor = colGray.clone().lerp(colDarkBlue, colorFactor);
+    scene.background.copy(currentSkyColor);
+    scene.fog.color.copy(currentSkyColor);
+}
+
+function updateWarningEffect(delta) {
+    if(isJumpscare) return;
+    if(warningTimer > 0) {
+        warningTimer -= delta;
+        if(warningTimer <= 0) {
+            triggerWarning();
+        }
+    }
+    if(warningDuration > 0) {
+        warningDuration -= delta;
+        if(warningDuration <= 0) {
+            document.getElementById('warning-overlay').style.display = 'none';
+        }
+    }
+}
+
+function triggerWarning() {
+    document.getElementById('warning-overlay').style.display = 'block';
+    warningDuration = 1.0;
+    warningTimer = 7.5 + Math.random() * 7.5;
+    playWarningSound();
+    
+    spawnShadowsOnWarning();
+}
+
+function setupInputs() {
+    const joyBase = document.getElementById('joystick-base');
+    const joyStick = document.getElementById('joystick-stick');
+    joyBase.addEventListener('touchstart', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        const t = e.changedTouches[0];
+        joystickTouchId = t.identifier;
+        const rect = joyBase.getBoundingClientRect();
+        joystick.startX = rect.left + rect.width / 2;
+        joystick.startY = rect.top + rect.height / 2;
+        calcJoy(t.clientX, t.clientY);
+    }, { passive: false });
+
+    joyBase.addEventListener('touchmove', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        for(let i = 0; i < e.changedTouches.length; i++) {
+            if(e.changedTouches[i].identifier === joystickTouchId) calcJoy(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+        }
+    }, { passive: false });
+
+    const joyEnd = e => {
+        for(let i = 0; i < e.changedTouches.length; i++) {
+            if(e.changedTouches[i].identifier === joystickTouchId) {
+                joystickTouchId = null;
+                joystick.vecX = 0;
+                joystick.vecY = 0;
+                joyStick.style.transform = `translate(0px, 0px)`;
+            }
+        }
+    };
+    joyBase.addEventListener('touchend', joyEnd);
+    joyBase.addEventListener('touchcancel', joyEnd);
+
+    function calcJoy(cx, cy) {
+        const dx = cx - joystick.startX, dy = cy - joystick.startY;
+        const dist = Math.min(Math.hypot(dx, dy), 40);
+        const angle = Math.atan2(dy, dx);
+        const sx = Math.cos(angle) * dist, sy = Math.sin(angle) * dist;
+        joyStick.style.transform = `translate(${sx}px, ${sy}px)`;
+        joystick.vecX = sx / 40;
+        joystick.vecY = sy / 40;
+    }
+
+    const bDash = document.getElementById('btn-dash'), bJump = document.getElementById('btn-jump');
+    [bDash, bJump].forEach(b => {
+        const action = e => {
+            e.preventDefault();
+            e.stopPropagation();
+            if(b.id === 'btn-dash') {
+                player.isDashing = !player.isDashing;
+                bDash.classList.toggle('active', player.isDashing);
+            } else {
+                if(player.isGrounded) {
+                    player.velocity.y = 0.155;
+                    player.isGrounded = false;
+                }
+            }
+        };
+        b.addEventListener('touchstart', action, { passive: false });
+        b.addEventListener('mousedown', action);
+    });
+
+    const ctn = document.getElementById('game-container');
+    ctn.addEventListener('touchstart', e => {
+        if(e.target.closest('#joystick-base') || e.target.closest('.action-btn')) return;
+        for(let i = 0; i < e.changedTouches.length; i++) {
+            if(lookTouchId === null) {
+                lookTouchId = e.changedTouches[i].identifier;
+                lastLookX = e.changedTouches[i].clientX;
+                lastLookY = e.changedTouches[i].clientY;
+            }
+        }
+    }, { passive: false });
+
+    ctn.addEventListener('touchmove', e => {
+        e.preventDefault();
+        for(let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            if(t.identifier === lookTouchId) {
+                player.rotationY -= (t.clientX - lastLookX) * 0.005;
+                player.pitch -= (t.clientY - lastLookY) * 0.005;
+                player.pitch = Math.max(-1.4, Math.min(1.4, player.pitch));
+                lastLookX = t.clientX;
+                lastLookY = t.clientY;
+            }
+        }
+    }, { passive: false });
+
+    const lookEnd = e => {
+        for(let i = 0; i < e.changedTouches.length; i++) if(e.changedTouches[i].identifier === lookTouchId) lookTouchId = null;
+    };
+    ctn.addEventListener('touchend', lookEnd);
+    ctn.addEventListener('touchcancel', lookEnd);
+
+    ctn.addEventListener('mousedown', e => {
+        if(e.target.closest('#joystick-base') || e.target.closest('.action-btn')) return;
+        isMouseDown = true;
+        lastLookX = e.clientX;
+        lastLookY = e.clientY;
+    });
+    window.addEventListener('mousemove', e => {
+        if(!isMouseDown) return;
+        player.rotationY -= (e.clientX - lastLookX) * 0.004;
+        player.pitch -= (e.clientY - lastLookY) * 0.004;
+        player.pitch = Math.max(-1.4, Math.min(1.4, player.pitch));
+        lastLookX = e.clientX;
+        lastLookY = e.clientY;
+    });
+    window.addEventListener('mouseup', () => isMouseDown = false);
+    window.addEventListener('keydown', e => {
+        keys[e.code] = true;
+        if(e.code === 'Space') bJump.dispatchEvent(new Event('mousedown'));
+        if(e.code === 'ShiftLeft') bDash.dispatchEvent(new Event('mousedown'));
+    });
+    window.addEventListener('keyup', e => keys[e.code] = false);
+
+    const goHomeBtn = document.getElementById('btn-gameover-home');
+    if(goHomeBtn) {
+        const goHomeAction = e => {
+            e.preventDefault();
+            e.stopPropagation();
+            stopGameAndReturn();
+        };
+        goHomeBtn.addEventListener('click', goHomeAction);
+        goHomeBtn.addEventListener('touchend', goHomeAction, { passive: false });
+    }
+}
+
+function applyPhysics() {
+    if(isJumpscare) return;
+    let inputX = joystick.vecX, inputY = joystick.vecY;
+    if(keys['KeyW'] || keys['ArrowUp']) inputY = -1;
+    if(keys['KeyS'] || keys['ArrowDown']) inputY = 1;
+    if(keys['KeyA'] || keys['ArrowLeft']) inputX = -1;
+    if(keys['KeyD'] || keys['ArrowRight']) inputX = 1;
+    const len = Math.hypot(inputX, inputY);
+    if(len > 1) { inputX /= len; inputY /= len; }
+
+    const yaw = player.rotationY;
+    const spd = player.isDashing ? player.speed * 1.5 : player.speed;
+    const moveX = (inputX * Math.cos(yaw) + inputY * Math.sin(yaw)) * spd;
+    const moveZ = (-inputX * Math.sin(yaw) + inputY * Math.cos(yaw)) * spd;
+    const newP = player.position.clone();
+    newP.x += moveX;
+    newP.z += moveZ;
+    player.velocity.y -= 0.012;
+    newP.y += player.velocity.y;
+
+    let hitOb = false;
+    for(let tree of activeTrees) {
+        const dx = newP.x - tree.x;
+        const dz = newP.z - tree.z;
+        const d2D = Math.hypot(dx, dz);
+        if(d2D < 0.25 + player.radius && newP.y < 4.0) {
+            hitOb = true;
+            const ang = Math.atan2(dz, dx);
+            newP.x = tree.x + Math.cos(ang) * (0.25 + player.radius);
+            newP.z = tree.z + Math.sin(ang) * (0.25 + player.radius);
+        }
+        
+        const cY = tree.canopyY;
+        const cR = tree.canopyRadius;
+        const closestY = Math.max(newP.y, Math.min(newP.y + player.height, cY));
+        
+        const dx_c = newP.x - tree.x;
+        const dy_c = closestY - cY;
+        const dz_c = newP.z - tree.z;
+        const d3D = Math.sqrt(dx_c * dx_c + dy_c * dy_c + dz_c * dz_c);
+        const minD = cR + player.radius;
+        
+        if(d3D > 0 && d3D < minD) {
+            hitOb = true;
+            const pushDist = minD - d3D;
+            const nx = dx_c / d3D;
+            const ny = dy_c / d3D;
+            const nz = dz_c / d3D;
+            
+            newP.x += nx * pushDist;
+            newP.z += nz * pushDist;
+            
+            if(ny < 0 && player.velocity.y > 0) {
+                player.velocity.y = 0;
+            }
+        }
+    }
+
+    const tx = newP.x - towerGroup.position.x;
+    const tz = newP.z - towerGroup.position.z;
+    const tD = Math.hypot(tx, tz);
+    const tAng = Math.atan2(tx, tz);
+    const isDoor = Math.abs(tAng) < 0.45 && newP.y <= 4.0;
+    if(!isDoor) {
+        if(tD < 3.8 + player.radius && tD > 3.0 - player.radius) {
+            hitOb = true;
+            const pD = tD > 3.4 ? 3.8 + player.radius : 3.0 - player.radius;
+            newP.x = towerGroup.position.x + Math.sin(tAng) * pD;
+            newP.z = towerGroup.position.z + Math.cos(tAng) * pD;
+        }
+    } else if(tD < 2.0) {
+        isGameRunning = false;
+        showScreen('screen-clear');
+    }
+
+    if(newP.y <= 0) {
+        newP.y = 0;
+        player.velocity.y = 0;
+        player.isGrounded = true;
+    } else {
+        player.isGrounded = false;
+    }
+
+    if(player.isDashing && hitOb) {
+        player.isDashing = false;
+        document.getElementById('btn-dash').classList.remove('active');
+    }
+    player.position.copy(newP);
+    camera.position.set(player.position.x, player.position.y + player.height, player.position.z);
+    camera.rotation.order = "YXZ";
+    camera.rotation.y = player.rotationY;
+    camera.rotation.x = player.pitch;
+}
+
+function animate() {
+    if(!isGameRunning && !isJumpscare) return;
+    requestAnimationFrame(animate);
+    const delta = clock.getDelta();
+    if(!isJumpscare) {
+        applyPhysics();
+        updateChunks();
+        checkTowerPosition();
+        updateSkyLoop(delta);
+        updateWarningEffect(delta);
+        updateShadow(delta);
+    } else {
+        updateJumpscare(delta);
+    }
+    updateEnemy(delta);
+    renderer.render(scene, camera);
+}
+
+function startGame() {
+    initAudio();
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+    player.position.set(0, 0, 0);
+    player.velocity.set(0, 0, 0);
+    player.rotationY = 0;
+    player.pitch = 0;
+    player.isDashing = false;
+    document.getElementById('btn-dash').classList.remove('active');
+    gameTimer = 0;
+    spawnCycleTimer = 0;
+    enemyState = 'NOT_SPAWNED';
+    enemyGroup.visible = false;
+    
+    shadowActive = false;
+    shadowEnemies.forEach(s => s.visible = false);
+    
+    isJumpscare = false;
+    warningTimer = 7.5 + Math.random() * 7.5;
+    warningDuration = 0;
+    document.getElementById('game-ui').style.display = 'block';
+    document.getElementById('jumpscare-overlay').style.display = 'none';
+    document.getElementById('warning-overlay').style.display = 'none';
+    if(noiseGain1) noiseGain1.gain.value = 0;
+    if(noiseGain2) noiseGain2.gain.value = 0;
+    if(growlGain) growlGain.gain.value = 0;
+
+    const a = Math.random() * Math.PI * 2;
+    towerGroup.position.set(Math.cos(a) * 180, 0, Math.sin(a) * 180);
+    showScreen('game-container');
+    isGameRunning = true;
+    clock.start();
+    animate();
+}
+
+function stopGameAndReturn() {
+    isGameRunning = false;
+    isJumpscare = false;
+    document.getElementById('warning-overlay').style.display = 'none';
+    if(noiseGain1) noiseGain1.gain.value = 0;
+    if(noiseGain2) noiseGain2.gain.value = 0;
+    if(growlGain) growlGain.gain.value = 0;
+    showScreen('screen-home');
+}
+
+window.onload = initThree;
+</script>
+</body>
+</html>
